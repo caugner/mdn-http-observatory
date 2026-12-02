@@ -3,13 +3,14 @@ name: Test
 on:
   push:
     branches:
-      - main
-  pull_request:
+      - repro-windows-scan-flake
+  workflow_dispatch:
 
 permissions: {} # No GITHUB_TOKEN permissions, as we only use it to increase the rate limit.
 
 jobs:
   test:
+    if: false
     runs-on: ubuntu-latest
 
     services:
@@ -50,6 +51,7 @@ jobs:
           PGPASSWORD: observatory
 
   build:
+    if: false
     runs-on: ubuntu-latest
 
     steps:
@@ -113,14 +115,14 @@ jobs:
   test-cli:
     needs: pack
     strategy:
+      fail-fast: false
       matrix:
         os:
-          - ubuntu-latest
-          - macos-latest
           - windows-latest
         node-version:
           - 24
           - 26
+        attempt: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     runs-on: ${{ matrix.os }}
 
     steps:
@@ -141,7 +143,8 @@ jobs:
         run: |
           TARBALL=$(ls mdn-mdn-http-observatory-*.tgz)
           # Global installs cannot read the `allowScripts` allowlist.
-          npm install -g --dangerously-allow-all-scripts "$TARBALL"
+          npm install -g --dangerously-allow-all-scripts --foreground-scripts "$TARBALL"
+          ls -l "$(npm root -g)/@mdn/mdn-http-observatory/conf"
 
       - name: Test --help output
         shell: bash
@@ -168,9 +171,21 @@ jobs:
             const scriptUrl = pathToFileURL(process.env.SCRIPT_PATH).href;
             const { scanLocalServer } = await import(scriptUrl);
 
-            await scanLocalServer(core);
+            let failures = 0;
+            for (let i = 1; i <= 5; i++) {
+              try {
+                await scanLocalServer(core);
+              } catch (error) {
+                failures++;
+                core.error(`Scan ${i}: ${error.message}`);
+              }
+            }
+            if (failures) {
+              core.setFailed(`${failures}/5 scans failed`);
+            }
 
   lint:
+    if: false
     runs-on: ubuntu-latest
 
     steps:
