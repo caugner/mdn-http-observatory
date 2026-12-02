@@ -4,6 +4,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import axios from "axios";
 
+import { withRetry } from "./retry.js";
+
 const HSTS_URL = new URL(
   "https://raw.githubusercontent.com/chromium/chromium/main/net/http/transport_security_state_static.json"
 );
@@ -55,7 +57,9 @@ async function fetchHsts() {
     return get();
   }
   return get({ Authorization: `Bearer ${GITHUB_TOKEN}` }).catch((error) => {
-    if ([400, 401, 404].includes(error.response?.status)) {
+    const status = error.response?.status;
+    if ([400, 401, 404].includes(status)) {
+      console.warn(`Token rejected with status ${status}, retrying without`);
       return get();
     }
     throw error;
@@ -64,20 +68,17 @@ async function fetchHsts() {
 
 /**
  * Download the Google HSTS preload list
- * @returns
+ * @returns {Promise<void>}
  */
 export async function retrieveAndStoreHsts() {
   let r;
   try {
-    r = await fetchHsts();
+    r = await withRetry(fetchHsts);
   } catch (error) {
-    const status = axios.isAxiosError(error) ? error.response?.status : null;
-    console.error(
-      "Error getting data:",
-      error instanceof Error ? error.message : error,
-      status ?? ""
+    // eslint-disable-next-line preserve-caught-error -- The axios error's `config` holds the token.
+    throw new Error(
+      `Error getting HSTS preload list: ${error instanceof Error ? error.message : error}`
     );
-    return;
   }
   const data = removeJsonComments(r.data);
   /** @type {RawData} */
@@ -97,13 +98,8 @@ export async function retrieveAndStoreHsts() {
   }, /** @type {HstsMap} */ ({}));
 
   const filePath = path.join(dirname, "..", "conf", "hsts-preload.json");
-  try {
-    await writeFile(filePath, JSON.stringify(hstsMap, null, 2));
-    console.log(`File written to ${filePath}`);
-  } catch (error) {
-    console.error("Error writing file:", error);
-    return;
-  }
+  await writeFile(filePath, JSON.stringify(hstsMap, null, 2));
+  console.log(`File written to ${filePath}`);
 }
 
 /**
@@ -120,5 +116,8 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  retrieveAndStoreHsts().catch(console.error);
+  retrieveAndStoreHsts().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }
