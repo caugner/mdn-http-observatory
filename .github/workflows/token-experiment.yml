@@ -9,6 +9,7 @@ permissions: {}
 jobs:
   probe:
     runs-on: windows-latest
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -34,26 +35,6 @@ jobs:
             18,
             19,
             20,
-            21,
-            22,
-            23,
-            24,
-            25,
-            26,
-            27,
-            28,
-            29,
-            30,
-            31,
-            32,
-            33,
-            34,
-            35,
-            36,
-            37,
-            38,
-            39,
-            40,
           ]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -64,7 +45,7 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm ci --ignore-scripts
-      - name: Probe raw vs Gitiles
+      - name: Probe raw vs Gitiles every 10 minutes for 2 hours
         shell: bash
         env:
           IDX: ${{ matrix.idx }}
@@ -87,8 +68,11 @@ jobs:
             }
           }
           const idx = Number(process.env.IDX);
-          const order = idx % 2 === 1 ? ["raw", "gitiles"] : ["gitiles", "raw"];
-          const res = {};
-          for (const n of order) res[n] = await probe(n);
-          console.log(`RESULT idx=${idx} t=${new Date().toISOString().slice(11, 16)} ${order[0]}:${res[order[0]]} ${order[1]}:${res[order[1]]}`);
+          for (let round = 1; round <= 12; round++) {
+            const order = (idx + round) % 2 === 1 ? ["raw", "gitiles"] : ["gitiles", "raw"];
+            const res = {};
+            for (const n of order) res[n] = await probe(n);
+            console.log(`RESULT idx=${idx} round=${round} t=${new Date().toISOString().slice(11, 16)} ${order[0]}:${res[order[0]]} ${order[1]}:${res[order[1]]}`);
+            if (round < 12) await new Promise((r) => setTimeout(r, 10 * 60 * 1000));
+          }
           JS
