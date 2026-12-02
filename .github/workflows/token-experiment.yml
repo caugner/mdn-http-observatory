@@ -64,22 +64,21 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm ci --ignore-scripts
-      - name: Run the real HSTS download with and without token
+      - name: Run the real HSTS download with default vs curl-like User-Agent
         shell: bash
         env:
-          TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IDX: ${{ matrix.idx }}
         run: |
           probe() {
             rm -f conf/hsts-preload.json
-            if [ "$1" = token ]; then
-              out=$(GITHUB_TOKEN="$TOKEN" node src/retrieve-hsts.js 2>&1)
+            if [ "$1" = curlua ]; then
+              out=$(env -u GITHUB_TOKEN node --import ./ua-preload.mjs src/retrieve-hsts.js 2>&1)
             else
               out=$(env -u GITHUB_TOKEN node src/retrieve-hsts.js 2>&1)
             fi
             if [ -f conf/hsts-preload.json ]; then echo ok; else echo "fail($(echo "$out" | grep -oE '429|50[0-9]|ECONN[A-Z]*' | head -1))"; fi
           }
-          if [ $((IDX % 2)) -eq 1 ]; then first=token; second=notoken; else first=notoken; second=token; fi
+          if [ $((IDX % 2)) -eq 1 ]; then first=curlua; second=default; else first=default; second=curlua; fi
           a=$(probe $first)
           b=$(probe $second)
           echo "RESULT idx=$IDX first=$first:$a second=$second:$b"
