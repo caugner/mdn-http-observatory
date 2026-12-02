@@ -56,21 +56,30 @@ jobs:
             40,
           ]
     steps:
-      - name: Probe raw.githubusercontent.com with and without token
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts
+      - name: Run the real HSTS download with and without token
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IDX: ${{ matrix.idx }}
         run: |
-          URL=https://raw.githubusercontent.com/chromium/chromium/main/net/http/transport_security_state_static.json
           probe() {
+            rm -f conf/hsts-preload.json
             if [ "$1" = token ]; then
-              curl -sS -o /dev/null -D headers.txt -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" "$URL"
+              out=$(GITHUB_TOKEN="$TOKEN" node src/retrieve-hsts.js 2>&1)
             else
-              curl -sS -o /dev/null -D headers.txt -w '%{http_code}' "$URL"
+              out=$(env -u GITHUB_TOKEN node src/retrieve-hsts.js 2>&1)
             fi
+            if [ -f conf/hsts-preload.json ]; then echo ok; else echo "fail($(echo "$out" | grep -oE '429|50[0-9]|ECONN[A-Z]*' | head -1))"; fi
           }
           if [ $((IDX % 2)) -eq 1 ]; then first=token; second=notoken; else first=notoken; second=token; fi
-          a=$(probe $first); ra1=$(grep -i '^retry-after' headers.txt | tr -d '\r' || true)
-          b=$(probe $second); ra2=$(grep -i '^retry-after' headers.txt | tr -d '\r' || true)
-          echo "RESULT idx=$IDX first=$first:$a second=$second:$b ra1=[$ra1] ra2=[$ra2]"
+          a=$(probe $first)
+          b=$(probe $second)
+          echo "RESULT idx=$IDX first=$first:$a second=$second:$b"
