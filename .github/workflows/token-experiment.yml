@@ -1,0 +1,76 @@
+name: token-experiment
+
+on:
+  push:
+    branches: [token-rate-limit-experiment]
+
+permissions: {}
+
+jobs:
+  probe:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        idx:
+          [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7,
+            8,
+            9,
+            10,
+            11,
+            12,
+            13,
+            14,
+            15,
+            16,
+            17,
+            18,
+            19,
+            20,
+            21,
+            22,
+            23,
+            24,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            31,
+            32,
+            33,
+            34,
+            35,
+            36,
+            37,
+            38,
+            39,
+            40,
+          ]
+    steps:
+      - name: Probe raw.githubusercontent.com with and without token
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IDX: ${{ matrix.idx }}
+        run: |
+          URL=https://raw.githubusercontent.com/chromium/chromium/main/net/http/transport_security_state_static.json
+          probe() {
+            if [ "$1" = token ]; then
+              curl -sS -o /dev/null -D headers.txt -w '%{http_code}' -H "Authorization: Bearer $GITHUB_TOKEN" "$URL"
+            else
+              curl -sS -o /dev/null -D headers.txt -w '%{http_code}' "$URL"
+            fi
+          }
+          if [ $((IDX % 2)) -eq 1 ]; then first=token; second=notoken; else first=notoken; second=token; fi
+          a=$(probe $first); ra1=$(grep -i '^retry-after' headers.txt | tr -d '\r' || true)
+          b=$(probe $second); ra2=$(grep -i '^retry-after' headers.txt | tr -d '\r' || true)
+          echo "RESULT idx=$IDX first=$first:$a second=$second:$b ra1=[$ra1] ra2=[$ra2]"
