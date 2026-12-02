@@ -64,21 +64,31 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm ci --ignore-scripts
-      - name: Run the real HSTS download with default vs curl-like User-Agent
+      - name: Probe raw vs Gitiles
         shell: bash
         env:
           IDX: ${{ matrix.idx }}
         run: |
-          probe() {
-            rm -f conf/hsts-preload.json
-            if [ "$1" = curlua ]; then
-              out=$(env -u GITHUB_TOKEN node --import ./ua-preload.mjs src/retrieve-hsts.js 2>&1)
-            else
-              out=$(env -u GITHUB_TOKEN node src/retrieve-hsts.js 2>&1)
-            fi
-            if [ -f conf/hsts-preload.json ]; then echo ok; else echo "fail($(echo "$out" | grep -oE '429|50[0-9]|ECONN[A-Z]*' | head -1))"; fi
+          node --input-type=module - <<'JS'
+          import axios from "axios";
+          const SOURCES = {
+            raw: "https://raw.githubusercontent.com/chromium/chromium/main/net/http/transport_security_state_static.json",
+            gitiles: "https://chromium.googlesource.com/chromium/src/+/main/net/http/transport_security_state_static.json?format=TEXT",
+          };
+          async function probe(name) {
+            const start = Date.now();
+            try {
+              const r = await axios.get(SOURCES[name], { maxRedirects: 0, responseType: "text" });
+              let body = r.data;
+              if (name === "gitiles") body = Buffer.from(body, "base64").toString("utf8");
+              return `${body.includes('"entries"') ? "ok" : "badbody"}(${Date.now() - start}ms)`;
+            } catch (error) {
+              return `fail(${error.response?.status ?? error.code ?? "err"},${Date.now() - start}ms)`;
+            }
           }
-          if [ $((IDX % 2)) -eq 1 ]; then first=curlua; second=default; else first=default; second=curlua; fi
-          a=$(probe $first)
-          b=$(probe $second)
-          echo "RESULT idx=$IDX first=$first:$a second=$second:$b"
+          const idx = Number(process.env.IDX);
+          const order = idx % 2 === 1 ? ["raw", "gitiles"] : ["gitiles", "raw"];
+          const res = {};
+          for (const n of order) res[n] = await probe(n);
+          console.log(`RESULT idx=${idx} t=${new Date().toISOString().slice(11, 16)} ${order[0]}:${res[order[0]]} ${order[1]}:${res[order[1]]}`);
+          JS
